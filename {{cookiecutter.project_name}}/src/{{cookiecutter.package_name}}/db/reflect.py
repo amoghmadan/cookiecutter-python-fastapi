@@ -6,7 +6,9 @@ from {{cookiecutter.package_name}}.db.engines import engines
 from {{cookiecutter.package_name}}.db.metadatas import metadatas
 
 
-async def reflect_database(alias: str, **target_tables: list[str]) -> Mapping[str, Table]:
+async def reflect_database(
+    alias: str, **target_tables: list[str]
+) -> Mapping[str, Table]:
     """
     Asynchronously reflects tables from a specified database engine into a cached MetaData instance.
 

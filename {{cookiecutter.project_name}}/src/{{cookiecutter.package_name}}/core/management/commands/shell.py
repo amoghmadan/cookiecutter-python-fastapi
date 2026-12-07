@@ -23,14 +23,14 @@ def get_namespace(no_imports: bool) -> dict[str, Any]:
 
 def launch_ipython(namespace: dict[str, Any]) -> None:
     """Launches an IPython interactive shell."""
-    from IPython import start_ipython  # ty: ignore[unresolved-import]
+    from IPython import start_ipython  # ty: ignore[import-not-found]
 
     start_ipython(argv=[], user_ns=namespace)
 
 
 def launch_bpython(namespace: dict[str, Any]) -> None:
     """Launches a bpython interactive shell."""
-    import bpython  # ty: ignore[unresolved-import]
+    import bpython  # ty: ignore[import-not-found]
 
     bpython.embed(namespace)
 

@@ -1,15 +1,20 @@
 import asyncio
 import bz2
+import enum
 import gzip
 import importlib
 import io
 import json
 import lzma
 import zipfile
+from datetime import date, datetime, time
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import UUID
 
 import typer
+from sqlalchemy import types as sa_types
 from sqlalchemy.exc import SQLAlchemyError
 
 from {{cookiecutter.package_name}}.conf import settings
@@ -86,25 +91,92 @@ def _read_fixture(path: Path) -> list[Any]:
     return data
 
 
+def _coerce_value(column: Any, value: Any) -> Any:
+    """Convert a serialized fixture value into the column's Python type."""
+    if not isinstance(value, str):
+        return value
+    column_type = getattr(column, "type", None)
+    if column_type is None:
+        return value
+    try:
+        sql_type = (
+            column_type.impl
+            if isinstance(column_type, sa_types.TypeDecorator)
+            else column_type
+        )
+        if isinstance(sql_type, sa_types.DateTime):
+            return datetime.fromisoformat(value)
+        if isinstance(sql_type, sa_types.Date):
+            return date.fromisoformat(value)
+        if isinstance(sql_type, sa_types.Time):
+            return time.fromisoformat(value)
+        if isinstance(sql_type, sa_types.Uuid):
+            return UUID(value)
+        if isinstance(sql_type, sa_types.Numeric):
+            return Decimal(value)
+        if isinstance(sql_type, sa_types.LargeBinary):
+            return bytes.fromhex(value)
+        if isinstance(sql_type, sa_types.Enum) and sql_type.enum_class:
+            return sql_type.enum_class(value)
+        python_type = sql_type.python_type
+        if python_type in (int, float):
+            return python_type(value)
+        if isinstance(python_type, type) and issubclass(python_type, enum.Enum):
+            return python_type(value)
+    except AttributeError, NotImplementedError, TypeError, ValueError:
+        return value
+    return value
+
+
+def _coerce_fields(model_class: Any, fields: dict[str, Any]) -> dict[str, Any]:
+    """Convert fixture field values using the model's column types."""
+    columns = model_class.__table__.columns
+    return {
+        name: _coerce_value(columns[name], value) if name in columns else value
+        for name, value in fields.items()
+    }
+
+
 def _primary_key_fields(model_class: Any, pk: Any) -> dict[str, Any]:
     """Map a fixture ``pk`` onto the model's primary key column(s)."""
+    table = getattr(model_class, "__table__", None)
+    if table is None:
+        raise ValueError(f"'{model_class.__name__}' is not a table model.")
     if pk is None:
         return {}
-    columns = list(model_class.__table__.primary_key.columns)
+    columns = list(table.primary_key.columns)
     if len(columns) == 1:
-        return {columns[0].name: pk}
+        return {columns[0].name: _coerce_value(columns[0], pk)}
     if not isinstance(pk, (list, tuple)):
         raise FixtureError(
             f"'{model_class.__name__}' has a composite primary key; "
             "fixture 'pk' must be a list."
         )
     try:
-        return dict(zip((column.name for column in columns), pk, strict=True))
+        return {
+            column.name: _coerce_value(column, value)
+            for column, value in zip(columns, pk, strict=True)
+        }
     except ValueError as exc:
         raise FixtureError(
             f"'{model_class.__name__}' has {len(columns)} primary key columns "
             f"but fixture 'pk' has {len(pk)} values."
         ) from exc
+
+
+def _find_model(model_module: Any, label: str) -> Any | None:
+    """Find a table model by label, ignoring case like Django does."""
+    model_name = label.split(".")[-1].casefold()
+    for name in dir(model_module):
+        if name.casefold() != model_name:
+            continue
+        candidate = getattr(model_module, name)
+        if (
+            isinstance(candidate, type)
+            and getattr(candidate, "__table__", None) is not None
+        ):
+            return candidate
+    return None
 
 
 def _build_object(
@@ -117,9 +189,8 @@ def _build_object(
     if not isinstance(label, str):
         raise FixtureError("Fixture entry is missing a 'model' label.")
 
-    model_name = label.split(".")[-1]
-    model_class = getattr(model_module, model_name, None)
-    if model_class is None or getattr(model_class, "__table__", None) is None:
+    model_class = _find_model(model_module, label)
+    if model_class is None:
         if ignore_nonexistent:
             return None, label
         raise FixtureError(f"Unknown model '{label}'.")
@@ -132,7 +203,10 @@ def _build_object(
         columns = set(model_class.__table__.columns.keys())
         fields = {name: value for name, value in fields.items() if name in columns}
 
-    values = {**fields, **_primary_key_fields(model_class, entry.get("pk"))}
+    values = {
+        **_coerce_fields(model_class, fields),
+        **_primary_key_fields(model_class, entry.get("pk")),
+    }
     try:
         obj = model_class(**values)
     except (TypeError, ValueError) as exc:

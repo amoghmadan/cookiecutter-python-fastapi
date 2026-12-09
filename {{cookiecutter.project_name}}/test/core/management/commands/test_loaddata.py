@@ -1,11 +1,28 @@
 import bz2
+import enum
 import gzip
 import json
 import lzma
 import zipfile
+from datetime import date, datetime, time
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Self
+from uuid import UUID
 
+import pytest
+from sqlalchemy import (
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    Integer,
+    LargeBinary,
+    Numeric,
+    Time,
+    Uuid,
+)
 from sqlalchemy.exc import IntegrityError
 
 from {{cookiecutter.package_name}} import models as models_module
@@ -642,3 +659,35 @@ def test_loaddata_rolls_back_on_commit_error(cli_client, tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert recording.rolled_back
     assert "Could not commit fixtures" in result.stderr
+
+
+class Flavour(enum.Enum):
+    SWEET = "sweet"
+
+
+def test_loaddata_coerces_serialized_values():
+    assert loaddata_module._coerce_value(
+        Column(DateTime()), "2026-01-02T03:04:05+00:00"
+    ) == datetime.fromisoformat("2026-01-02T03:04:05+00:00")
+    assert loaddata_module._coerce_value(Column(Date()), "2026-01-02") == date(
+        2026, 1, 2
+    )
+    assert loaddata_module._coerce_value(Column(Time()), "03:04:05") == time(3, 4, 5)
+    assert loaddata_module._coerce_value(
+        Column(Uuid()), "12345678-1234-5678-1234-567812345678"
+    ) == UUID("12345678-1234-5678-1234-567812345678")
+    assert loaddata_module._coerce_value(Column(Numeric()), "1.5") == Decimal("1.5")
+    assert loaddata_module._coerce_value(Column(LargeBinary()), "0102") == b"\x01\x02"
+    assert loaddata_module._coerce_value(Column(Enum(Flavour)), "sweet") is (
+        Flavour.SWEET
+    )
+    assert loaddata_module._coerce_value(Column(Integer()), "7") == 7
+    assert loaddata_module._coerce_value(Column(Float()), "1.5") == 1.5
+    assert loaddata_module._coerce_value(Column(Integer()), "not-a-number") == (
+        "not-a-number"
+    )
+
+
+def test_loaddata_primary_key_fields_rejects_non_table_models():
+    with pytest.raises(ValueError, match="not a table model"):
+        loaddata_module._primary_key_fields(Plain, 1)

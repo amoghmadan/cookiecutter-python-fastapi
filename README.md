@@ -38,6 +38,10 @@ Use this template to create a FastAPI Python project.
   ```bash
   python -m {{package_name}} loaddata <file>.json
   ```
+- Dump your models as JSON fixtures.
+  ```bash
+  python -m {{package_name}} dumpdata [model ...]
+  ```
 - Run the python shell (with application context).
   ```bash
   python -m {{package_name}} shell

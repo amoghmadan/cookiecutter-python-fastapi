@@ -58,6 +58,19 @@ Use `--database <alias>` to target a configured database and `--ignorenonexisten
 (`-i`) to skip unknown models or fields. Fixtures may be JSON or compressed with
 gzip, bzip2, xz, lzma, or zip.
 
+## How to dump fixtures?
+
+Export the database in the same fixture format:
+
+```bash
+python -m {{cookiecutter.package_name}} dumpdata [model ...]
+```
+
+Without model labels every model exported by `{{cookiecutter.package_name}}.models`
+is dumped to standard output. Use `--output/-o <fixture>` to write into
+`fixtures/`, `--exclude/-e`, `--pks`, `--indent`, and `--database/-d` as needed.
+Output can also be compressed with gzip, bzip2, xz, lzma, or zip.
+
 ## How to run Python REPL?
 
 ```bash

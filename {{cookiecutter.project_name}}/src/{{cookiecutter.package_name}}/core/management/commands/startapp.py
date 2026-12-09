@@ -97,6 +97,7 @@ def _shared_files(name: str) -> dict[Path, str]:
         ),
         app / "services" / "__init__.py": "",
         app / "entities" / "__init__.py": "",
+        app / "utils" / "__init__.py": "",
     }
 
 

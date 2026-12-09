@@ -12,14 +12,31 @@ from {{cookiecutter.package_name}}.db import session
 cli = typer.Typer()
 
 
+def _primary_key_fields(model_class: Any, pk: Any) -> dict[str, Any]:
+    """Map a fixture ``pk`` onto the model's primary key column(s)."""
+    table = getattr(model_class, "__table__", None)
+    if table is None:
+        raise ValueError(f"'{model_class.__name__}' is not a table model.")
+    if pk is None:
+        return {}
+    columns = list(table.primary_key.columns)
+    if len(columns) == 1:
+        return {columns[0].name: pk}
+    return dict(zip((column.name for column in columns), pk, strict=True))
+
+
 async def _process(data: list[dict[str, Any]]) -> None:
+    model_module = importlib.import_module("{{cookiecutter.package_name}}.models")
     async with session() as db:
         for entry in data:
             try:
-                model_name = entry.pop("model").split(".")[-1]
-                model_module = importlib.import_module("{{cookiecutter.package_name}}.models")
+                model_name = entry["model"].split(".")[-1]
                 model_class = getattr(model_module, model_name)
-                obj = model_class(id=entry["pk"], **entry["fields"])
+                values = {
+                    **entry["fields"],
+                    **_primary_key_fields(model_class, entry.get("pk")),
+                }
+                obj = model_class(**values)
                 db.add(obj)
                 await db.commit()
             except IntegrityError:

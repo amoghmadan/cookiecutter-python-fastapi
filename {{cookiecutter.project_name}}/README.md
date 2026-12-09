@@ -36,11 +36,27 @@ python -m {{cookiecutter.package_name}} runserver
 
 ## How to load fixtures?
 
-Place JSON fixture files in a `fixtures/` directory at the project root, then run:
+Place JSON fixture files in the `fixtures/` directory next to `src/`, then run:
 
 ```bash
-python -m {{cookiecutter.package_name}} loaddata --files <file>.json
+python -m {{cookiecutter.package_name}} loaddata <fixture> [...]
 ```
+
+Fixture entries use Django's format:
+
+```json
+[
+  {
+    "model": "{{cookiecutter.package_name}}.Article",
+    "pk": 1,
+    "fields": {"title": "Hello"}
+  }
+]
+```
+
+Use `--database <alias>` to target a configured database and `--ignorenonexistent`
+(`-i`) to skip unknown models or fields. Fixtures may be JSON or compressed with
+gzip, bzip2, xz, lzma, or zip.
 
 ## How to run Python REPL?
 

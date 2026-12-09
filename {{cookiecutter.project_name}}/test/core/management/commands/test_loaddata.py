@@ -1,4 +1,8 @@
+import bz2
+import gzip
 import json
+import lzma
+import zipfile
 from types import SimpleNamespace
 from typing import Self
 
@@ -14,14 +18,15 @@ class FakeColumn:
 
 
 class FakeTable:
-    def __init__(self, *primary_key: str) -> None:
+    def __init__(self, *primary_key: str, columns: tuple[str, ...] = ()) -> None:
         self.primary_key = SimpleNamespace(
             columns=[FakeColumn(name) for name in primary_key]
         )
+        self.columns = dict.fromkeys((*primary_key, *columns))
 
 
 class Widget:
-    __table__ = FakeTable("id")
+    __table__ = FakeTable("id", columns=("name",))
 
     def __init__(self, **fields: object) -> None:
         self.fields = fields
@@ -30,7 +35,7 @@ class Widget:
 
 
 class Composite(Widget):
-    __table__ = FakeTable("tenant", "id")
+    __table__ = FakeTable("tenant", "id", columns=("name",))
 
 
 class Plain:
@@ -38,10 +43,19 @@ class Plain:
         self.fields = fields
 
 
+class Strict:
+    __table__ = FakeTable("id", columns=("name",))
+
+    def __init__(self, **fields: object) -> None:
+        raise ValueError("invalid field")
+
+
 class RecordingSession:
-    def __init__(self, fail_commit: bool = False) -> None:
+    def __init__(self, fail_flush: bool = False, fail_commit: bool = False) -> None:
+        self.fail_flush = fail_flush
         self.fail_commit = fail_commit
         self.added: list[Widget] = []
+        self.flushed = 0
         self.committed = False
         self.rolled_back = False
 
@@ -51,72 +65,117 @@ class RecordingSession:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         return None
 
-    def add(self, obj: Widget) -> None:
+    async def merge(self, obj: Widget) -> Widget:
         self.added.append(obj)
+        return obj
+
+    async def flush(self) -> None:
+        if self.fail_flush:
+            raise IntegrityError("INSERT", {}, Exception("duplicate"))
+        self.flushed += 1
 
     async def commit(self) -> None:
         if self.fail_commit:
-            raise IntegrityError("INSERT", {}, Exception("duplicate"))
+            raise IntegrityError("COMMIT", {}, Exception("duplicate"))
         self.committed = True
 
     async def rollback(self) -> None:
         self.rolled_back = True
 
 
-def setup_fixture(
-    tmp_path,
-    monkeypatch,
-    *,
-    entries: list[dict[str, object]] | None = None,
-    filename: str = "widgets.json",
-    model: type = Widget,
-    model_name: str = "Widget",
-    fail_commit: bool = False,
-) -> RecordingSession:
+def setup(tmp_path, monkeypatch, session: RecordingSession | None = None):
     (tmp_path / "src").mkdir()
-    fixtures = tmp_path / "fixtures"
-    fixtures.mkdir()
-    (fixtures / filename).write_text(
-        json.dumps(
-            entries
-            if entries is not None
-            else [
-                {
-                    "model": "{{cookiecutter.package_name}}.Widget",
-                    "pk": 7,
-                    "fields": {"name": "w"},
-                }
-            ]
-        )
-    )
+    recording = session or RecordingSession()
     monkeypatch.setattr(
         loaddata_module, "settings", SimpleNamespace(BASE_DIR=tmp_path / "src")
     )
-    created = RecordingSession(fail_commit=fail_commit)
-    monkeypatch.setattr(loaddata_module, "session", lambda: created)
-    monkeypatch.setattr(models_module, model_name, model, raising=False)
-    return created
+    monkeypatch.setattr(loaddata_module, "sessions", {"default": lambda: recording})
+    monkeypatch.setattr(models_module, "Widget", Widget, raising=False)
+    monkeypatch.setattr(models_module, "Composite", Composite, raising=False)
+    monkeypatch.setattr(models_module, "Plain", Plain, raising=False)
+    monkeypatch.setattr(models_module, "Strict", Strict, raising=False)
+    return recording
 
 
-def test_loaddata_creates_models(cli_client, tmp_path, monkeypatch):
-    created = setup_fixture(tmp_path, monkeypatch)
+def write_fixture(tmp_path, name: str, entries: object, compress: str | None = None):
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir(exist_ok=True)
+    path = fixtures / name
+    text = json.dumps(entries)
+    if compress == "gz":
+        with gzip.open(path, "wt", encoding="utf-8") as fp:
+            fp.write(text)
+    elif compress == "bz2":
+        with bz2.open(path, "wt", encoding="utf-8") as fp:
+            fp.write(text)
+    elif compress == "xz":
+        with lzma.open(path, "wt", encoding="utf-8") as fp:
+            fp.write(text)
+    else:
+        path.write_text(text)
+    return path
 
-    result = cli_client.invoke(loaddata_module.cli, ["--files", "widgets.json"])
+
+def write_zip_fixture(tmp_path, name: str, entries: object, extra: bool = False):
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir(exist_ok=True)
+    path = fixtures / name
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("fixture.json", json.dumps(entries))
+        if extra:
+            archive.writestr("extra.json", "[]")
+    return path
+
+
+def test_loaddata_installs_fixture(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 7,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
 
     assert result.exit_code == 0
-    assert created.committed
-    assert len(created.added) == 1
-    assert created.added[0].fields == {"id": 7, "name": "w"}
+    assert recording.committed
+    assert recording.flushed == 1
+    assert recording.added[0].fields == {"id": 7, "name": "w"}
+    assert "Installed 1 object(s) from 1 fixture(s)" in result.output
+
+
+def test_loaddata_resolves_label_without_extension(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets"])
+
+    assert result.exit_code == 0
+    assert len(recording.added) == 1
 
 
 def test_loaddata_maps_composite_primary_key(cli_client, tmp_path, monkeypatch):
-    created = setup_fixture(
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
         tmp_path,
-        monkeypatch,
-        filename="composite.json",
-        model=Composite,
-        model_name="Composite",
-        entries=[
+        "composite.json",
+        [
             {
                 "model": "{{cookiecutter.package_name}}.Composite",
                 "pk": [3, 7],
@@ -125,17 +184,58 @@ def test_loaddata_maps_composite_primary_key(cli_client, tmp_path, monkeypatch):
         ],
     )
 
-    result = cli_client.invoke(loaddata_module.cli, ["--files", "composite.json"])
+    result = cli_client.invoke(loaddata_module.cli, ["composite.json"])
 
     assert result.exit_code == 0
-    assert created.added[0].fields == {"id": 7, "name": "w", "tenant": 3}
+    assert recording.added[0].fields == {"id": 7, "name": "w", "tenant": 3}
+
+
+def test_loaddata_rejects_wrong_composite_pk_length(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "composite.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Composite",
+                "pk": [3],
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["composite.json"])
+
+    assert result.exit_code == 1
+    assert "primary key columns" in result.stderr
+
+
+def test_loaddata_rejects_scalar_composite_pk(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "composite.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Composite",
+                "pk": 7,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["composite.json"])
+
+    assert result.exit_code == 1
+    assert "fixture 'pk' must be a list" in result.stderr
 
 
 def test_loaddata_leaves_null_pk_to_the_database(cli_client, tmp_path, monkeypatch):
-    created = setup_fixture(
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
         tmp_path,
-        monkeypatch,
-        entries=[
+        "widgets.json",
+        [
             {
                 "model": "{{cookiecutter.package_name}}.Widget",
                 "pk": None,
@@ -144,40 +244,401 @@ def test_loaddata_leaves_null_pk_to_the_database(cli_client, tmp_path, monkeypat
         ],
     )
 
-    result = cli_client.invoke(loaddata_module.cli, ["--files", "widgets.json"])
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
 
     assert result.exit_code == 0
-    obj = created.added[0]
-    assert obj.fields == {"name": "w"}
-    assert not hasattr(obj, "id")
+    assert recording.added[0].fields == {"name": "w"}
+    assert not hasattr(recording.added[0], "id")
 
 
-def test_loaddata_rejects_non_table_models(cli_client, tmp_path, monkeypatch):
-    setup_fixture(
+def test_loaddata_rejects_unknown_model(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
         tmp_path,
-        monkeypatch,
-        filename="plain.json",
-        model=Plain,
-        model_name="Plain",
-        entries=[
+        "missing.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Missing",
+                "pk": 1,
+                "fields": {},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["missing.json"])
+
+    assert result.exit_code == 1
+    assert "Unknown model" in result.stderr
+
+
+def test_loaddata_ignores_unknown_model(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "missing.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Missing",
+                "pk": 1,
+                "fields": {},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["-i", "missing.json"])
+
+    assert result.exit_code == 0
+    assert recording.added == []
+    assert "Installed 0 object(s) (of 1) from 1 fixture(s)" in result.output
+
+
+def test_loaddata_ignores_unknown_fields(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 7,
+                "fields": {"name": "w", "legacy": True},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["-i", "widgets.json"])
+
+    assert result.exit_code == 0
+    assert recording.added[0].fields == {"id": 7, "name": "w"}
+
+
+def test_loaddata_rejects_non_table_model(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "plain.json",
+        [
             {
                 "model": "{{cookiecutter.package_name}}.Plain",
+                "pk": 1,
+                "fields": {},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["plain.json"])
+
+    assert result.exit_code == 1
+    assert "Unknown model" in result.stderr
+
+
+def test_loaddata_uses_requested_database(cli_client, tmp_path, monkeypatch):
+    default = setup(tmp_path, monkeypatch)
+    other = RecordingSession()
+    monkeypatch.setattr(
+        loaddata_module,
+        "sessions",
+        {"default": lambda: default, "other": lambda: other},
+    )
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
                 "pk": 1,
                 "fields": {"name": "w"},
             }
         ],
     )
 
-    result = cli_client.invoke(loaddata_module.cli, ["--files", "plain.json"])
+    result = cli_client.invoke(
+        loaddata_module.cli, ["--database", "other", "widgets.json"]
+    )
+
+    assert result.exit_code == 0
+    assert other.committed
+    assert not default.committed
+
+
+def test_loaddata_rejects_unknown_database(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+
+    result = cli_client.invoke(
+        loaddata_module.cli, ["--database", "missing", "widgets.json"]
+    )
 
     assert result.exit_code == 1
-    assert isinstance(result.exception, ValueError)
+    assert "Unknown database alias" in result.stderr
+
+
+def test_loaddata_rejects_missing_fixture(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+
+    result = cli_client.invoke(loaddata_module.cli, ["missing.json"])
+
+    assert result.exit_code == 1
+    assert "No fixture named" in result.stderr
 
 
 def test_loaddata_rolls_back_on_integrity_error(cli_client, tmp_path, monkeypatch):
-    created = setup_fixture(tmp_path, monkeypatch, fail_commit=True)
+    recording = setup(tmp_path, monkeypatch, session=RecordingSession(fail_flush=True))
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
 
-    result = cli_client.invoke(loaddata_module.cli, ["--files", "widgets.json"])
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert recording.rolled_back
+    assert "Could not load" in result.stderr
+
+
+def test_loaddata_reads_gzip_fixture(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json.gz",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+        compress="gz",
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json.gz"])
 
     assert result.exit_code == 0
-    assert created.rolled_back
+    assert len(recording.added) == 1
+
+
+def test_loaddata_rejects_invalid_json(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "broken.json").write_text("{")
+
+    result = cli_client.invoke(loaddata_module.cli, ["broken.json"])
+
+    assert result.exit_code == 1
+    assert "Invalid JSON" in result.stderr
+
+
+def test_loaddata_rejects_corrupt_archive(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "broken.json.gz").write_bytes(b"not a gzip archive")
+
+    result = cli_client.invoke(loaddata_module.cli, ["broken.json.gz"])
+
+    assert result.exit_code == 1
+    assert "Could not read" in result.stderr
+
+
+def test_loaddata_counts_multiple_fixtures(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    for name, pk in (("first.json", 1), ("second.json", 2)):
+        write_fixture(
+            tmp_path,
+            name,
+            [
+                {
+                    "model": "{{cookiecutter.package_name}}.Widget",
+                    "pk": pk,
+                    "fields": {"name": name},
+                }
+            ],
+        )
+
+    result = cli_client.invoke(loaddata_module.cli, ["first.json", "second.json"])
+
+    assert result.exit_code == 0
+    assert len(recording.added) == 2
+    assert "Installed 2 object(s) from 2 fixture(s)" in result.output
+
+
+def test_loaddata_reads_bz2_fixture(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json.bz2",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+        compress="bz2",
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json.bz2"])
+
+    assert result.exit_code == 0
+    assert len(recording.added) == 1
+
+
+def test_loaddata_reads_xz_fixture(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json.xz",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+        compress="xz",
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json.xz"])
+
+    assert result.exit_code == 0
+    assert len(recording.added) == 1
+
+
+def test_loaddata_reads_zip_fixture(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch)
+    write_zip_fixture(
+        tmp_path,
+        "widgets.zip",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.zip"])
+
+    assert result.exit_code == 0
+    assert len(recording.added) == 1
+
+
+def test_loaddata_rejects_zip_with_multiple_files(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_zip_fixture(tmp_path, "widgets.zip", [], extra=True)
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.zip"])
+
+    assert result.exit_code == 1
+    assert "must contain exactly one file" in result.stderr
+
+
+def test_loaddata_rejects_unsupported_format(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "widgets.xml").write_text("[]")
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.xml"])
+
+    assert result.exit_code == 1
+    assert "Unsupported fixture format" in result.stderr
+
+
+def test_loaddata_rejects_non_list_fixture(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(tmp_path, "widgets.json", {})
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert "must contain a JSON list" in result.stderr
+
+
+def test_loaddata_rejects_non_object_entry(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(tmp_path, "widgets.json", [1])
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert "Fixture entries must be JSON objects" in result.stderr
+
+
+def test_loaddata_rejects_missing_model_label(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(tmp_path, "widgets.json", [{"pk": 1, "fields": {}}])
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert "missing a 'model' label" in result.stderr
+
+
+def test_loaddata_rejects_invalid_fields(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": ["not", "a", "dict"],
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert "invalid 'fields'" in result.stderr
+
+
+def test_loaddata_reports_model_construction_error(cli_client, tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    write_fixture(
+        tmp_path,
+        "strict.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Strict",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["strict.json"])
+
+    assert result.exit_code == 1
+    assert "Could not create" in result.stderr
+
+
+def test_loaddata_rolls_back_on_commit_error(cli_client, tmp_path, monkeypatch):
+    recording = setup(tmp_path, monkeypatch, session=RecordingSession(fail_commit=True))
+    write_fixture(
+        tmp_path,
+        "widgets.json",
+        [
+            {
+                "model": "{{cookiecutter.package_name}}.Widget",
+                "pk": 1,
+                "fields": {"name": "w"},
+            }
+        ],
+    )
+
+    result = cli_client.invoke(loaddata_module.cli, ["widgets.json"])
+
+    assert result.exit_code == 1
+    assert recording.rolled_back
+    assert "Could not commit fixtures" in result.stderr

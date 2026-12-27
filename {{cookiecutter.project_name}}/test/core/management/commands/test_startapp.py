@@ -71,8 +71,8 @@ def test_startapp_defaults_to_v1(cli_client, tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert (tmp_path / "apps" / "blog" / "v1" / "urls" / "__init__.py").is_file()
     assert "Manual next steps:" in result.output
-    assert "app/urls/api/v1/__init__.py" in result.output
-    assert "app/core/management/commands/__init__.py" in result.output
+    assert "{{cookiecutter.package_name}}/urls/api/v1/__init__.py" in result.output
+    assert "{{cookiecutter.package_name}}/core/management/commands/__init__.py" in result.output
 
 
 def test_startapp_accepts_api_version_option(cli_client, tmp_path, monkeypatch):
@@ -83,7 +83,7 @@ def test_startapp_accepts_api_version_option(cli_client, tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert (tmp_path / "apps" / "blog" / "v2" / "urls" / "__init__.py").is_file()
     assert not (tmp_path / "apps" / "blog" / "v1").exists()
-    assert "app/urls/api/v2/__init__.py" in result.output
+    assert "{{cookiecutter.package_name}}/urls/api/v2/__init__.py" in result.output
 
 
 def test_startapp_adds_new_version_to_existing_app(tmp_path):

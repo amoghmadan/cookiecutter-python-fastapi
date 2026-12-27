@@ -129,9 +129,9 @@ def test_dumpdata_serializes_all_models(cli_client, database):
 
     assert result.exit_code == 0
     assert json.loads(result.output) == [
-        {"model": "app.composite", "pk": [3, 7], "fields": {"name": "composite"}},
+        {"model": "{{cookiecutter.package_name}}.composite", "pk": [3, 7], "fields": {"name": "composite"}},
         {
-            "model": "app.widget",
+            "model": "{{cookiecutter.package_name}}.widget",
             "pk": 1,
             "fields": {"name": "one", "created_at": "2026-01-02T03:04:05+00:00"},
         },
@@ -142,26 +142,28 @@ def test_dumpdata_selects_model_labels(cli_client, database):
     seed(database, widget(1), Composite(tenant=3, id=7, name="composite"))
 
     result = cli_client.invoke(
-        dumpdata_module.cli, ["app.widget", "app.Widget", "widget"]
+        dumpdata_module.cli, ["{{cookiecutter.package_name}}.widget", "{{cookiecutter.package_name}}.Widget", "widget"]
     )
 
     assert result.exit_code == 0
-    assert [entry["model"] for entry in json.loads(result.output)] == ["app.widget"]
+    assert [entry["model"] for entry in json.loads(result.output)] == ["{{cookiecutter.package_name}}.widget"]
 
 
 def test_dumpdata_excludes_models(cli_client, database):
     seed(database, widget(1), Composite(tenant=3, id=7, name="composite"))
 
-    result = cli_client.invoke(dumpdata_module.cli, ["-e", "app.widget"])
+    result = cli_client.invoke(dumpdata_module.cli, ["-e", "{{cookiecutter.package_name}}.widget"])
 
     assert result.exit_code == 0
-    assert [entry["model"] for entry in json.loads(result.output)] == ["app.composite"]
+    assert [entry["model"] for entry in json.loads(result.output)] == [
+        "{{cookiecutter.package_name}}.composite"
+    ]
 
 
 def test_dumpdata_excludes_whole_package(cli_client, database):
     seed(database, widget(1), Composite(tenant=3, id=7, name="composite"))
 
-    result = cli_client.invoke(dumpdata_module.cli, ["-e", "app"])
+    result = cli_client.invoke(dumpdata_module.cli, ["-e", "{{cookiecutter.package_name}}"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == []
@@ -170,7 +172,7 @@ def test_dumpdata_excludes_whole_package(cli_client, database):
 def test_dumpdata_filters_by_primary_keys(cli_client, database):
     seed(database, widget(1, "one"), widget(2, "two"))
 
-    result = cli_client.invoke(dumpdata_module.cli, ["app.widget", "--pks", "2"])
+    result = cli_client.invoke(dumpdata_module.cli, ["{{cookiecutter.package_name}}.widget", "--pks", "2"])
 
     assert result.exit_code == 0
     assert [entry["pk"] for entry in json.loads(result.output)] == [2]
@@ -179,7 +181,7 @@ def test_dumpdata_filters_by_primary_keys(cli_client, database):
 def test_dumpdata_leaves_unparseable_primary_keys_to_the_database(cli_client, database):
     seed(database, widget(1))
 
-    result = cli_client.invoke(dumpdata_module.cli, ["app.widget", "--pks", "abc"])
+    result = cli_client.invoke(dumpdata_module.cli, ["{{cookiecutter.package_name}}.widget", "--pks", "abc"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == []
@@ -204,7 +206,7 @@ def test_dumpdata_writes_fixture_files(cli_client, database, tmp_path, filename)
     assert result.exit_code == 0
     assert result.output == ""
     entries = read_fixture(tmp_path / "fixtures" / filename)
-    assert entries[0]["model"] == "app.widget"
+    assert entries[0]["model"] == "{{cookiecutter.package_name}}.widget"
     assert entries[0]["pk"] == 1
 
 
@@ -224,7 +226,7 @@ def test_dumpdata_indents_output(cli_client, database):
     result = cli_client.invoke(dumpdata_module.cli, ["--indent", "2"])
 
     assert result.exit_code == 0
-    assert '\n  {\n    "model": "app.widget"' in result.output
+    assert '\n  {\n    "model": "{{cookiecutter.package_name}}.widget"' in result.output
 
 
 def test_dumpdata_outputs_no_rows(cli_client, database):
@@ -251,7 +253,7 @@ def test_dumpdata_round_trips_with_loaddata(cli_client, database):
 
 
 def test_dumpdata_rejects_unknown_model(cli_client, database):
-    result = cli_client.invoke(dumpdata_module.cli, ["app.missing"])
+    result = cli_client.invoke(dumpdata_module.cli, ["{{cookiecutter.package_name}}.missing"])
 
     assert result.exit_code == 1
     assert "Unknown model" in result.stderr
@@ -280,7 +282,7 @@ def test_dumpdata_rejects_unknown_format(cli_client, database):
 
 def test_dumpdata_rejects_pks_with_multiple_models(cli_client, database):
     result = cli_client.invoke(
-        dumpdata_module.cli, ["app.widget", "app.composite", "--pks", "1"]
+        dumpdata_module.cli, ["{{cookiecutter.package_name}}.widget", "{{cookiecutter.package_name}}.composite", "--pks", "1"]
     )
 
     assert result.exit_code == 1
@@ -288,7 +290,9 @@ def test_dumpdata_rejects_pks_with_multiple_models(cli_client, database):
 
 
 def test_dumpdata_rejects_pks_with_composite_primary_key(cli_client, database):
-    result = cli_client.invoke(dumpdata_module.cli, ["app.composite", "--pks", "3,7"])
+    result = cli_client.invoke(
+        dumpdata_module.cli, ["{{cookiecutter.package_name}}.composite", "--pks", "3,7"]
+    )
 
     assert result.exit_code == 1
     assert "single primary key" in result.stderr

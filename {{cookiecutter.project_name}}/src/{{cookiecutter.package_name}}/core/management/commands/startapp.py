@@ -34,18 +34,28 @@ RESERVED_NAMES: frozenset[str] = frozenset(
 
 APP_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
-COMMANDS_STUB = """import typer
+MANAGEMENT_STUB = """from typer import Typer
 
-cli: typer.Typer = typer.Typer(name="{name}", help="{name} management commands.")
+from {package}.apps.{name}.management.commands import commands
 
-__all__ = ["cli"]
+group: Typer = Typer(name="{name}", help="{name} app management commands.")
+
+__all__ = ["group"]
+"""
+
+
+COMMANDS_STUB = """from typer import Typer
+
+commands: list[Typer] = []
+
+__all__ = ["commands"]
 """
 
 URLS_STUB = """from fastapi import APIRouter
 
-router: APIRouter = APIRouter(prefix="/{name}")
+{name}_router: APIRouter = APIRouter(prefix="/{name}", tags=["{name}"])
 
-__all__ = ["router"]
+__all__ = ["{name}_router"]
 """
 
 
@@ -91,9 +101,12 @@ def _shared_files(name: str) -> dict[Path, str]:
     app = Path("apps") / name
     return {
         app / "__init__.py": "",
-        app / "management" / "__init__.py": "",
+        app / "management" / "__init__.py": MANAGEMENT_STUB.format(
+            package=PACKAGE_NAME,
+            name=name,
+        ),
         app / "management" / "commands" / "__init__.py": COMMANDS_STUB.format(
-            name=name
+            name=name,
         ),
         app / "services" / "__init__.py": "",
         app / "entities" / "__init__.py": "",

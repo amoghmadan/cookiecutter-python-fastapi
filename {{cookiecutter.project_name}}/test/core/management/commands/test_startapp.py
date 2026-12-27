@@ -55,12 +55,21 @@ def test_startapp_creates_full_tree(tmp_path):
     for relative_path in SHARED_PATHS + [f"v1/{path}" for path in VERSION_PATHS]:
         assert (tmp_path / "apps" / "blog" / relative_path).is_file()
 
+    management_init = (
+        tmp_path / "apps" / "blog" / "management" / "__init__.py"
+    ).read_text()
+    assert 'name="blog"' in management_init
+    assert "{{cookiecutter.package_name}}.apps.blog.management.commands" in management_init
+
     commands = (
         tmp_path / "apps" / "blog" / "management" / "commands" / "__init__.py"
     ).read_text()
-    assert 'typer.Typer(name="blog"' in commands
+    assert "commands: list[Typer] = []" in commands
+
     urls = (tmp_path / "apps" / "blog" / "v1" / "urls" / "__init__.py").read_text()
-    assert 'APIRouter(prefix="/blog")' in urls
+    assert 'APIRouter(prefix="/blog"' in urls
+    assert 'tags=["blog"]' in urls
+    assert "blog_router" in urls
 
 
 def test_startapp_defaults_to_v1(cli_client, tmp_path, monkeypatch):
@@ -170,5 +179,5 @@ def test_startapp_generated_stubs_are_importable(tmp_path):
         "generated_blog_urls",
     )
 
-    assert commands.cli.info.name == "blog"
-    assert urls.router.prefix == "/blog"
+    assert commands.commands == []
+    assert urls.blog_router.prefix == "/blog"

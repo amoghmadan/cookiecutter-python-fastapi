@@ -1,8 +1,6 @@
 from fastapi import APIRouter
 
-from {{cookiecutter.package_name}}.urls.api.v1.ping import ping
-
-urlpatterns: list[APIRouter] = [ping]
+urlpatterns: list[APIRouter] = []
 
 v1: APIRouter = APIRouter(prefix="/v1")
 for router in urlpatterns:

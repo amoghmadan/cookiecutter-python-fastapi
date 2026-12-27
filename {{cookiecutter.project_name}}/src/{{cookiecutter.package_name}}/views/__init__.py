@@ -1,3 +1,3 @@
-from {{cookiecutter.package_name}}.views.ping import pong
+from {{cookiecutter.package_name}}.views.health import health
 
-__all__ = ["pong"]
+__all__ = ["health"]

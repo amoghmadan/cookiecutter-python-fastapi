@@ -1,3 +1,3 @@
-from {{cookiecutter.package_name}}.schemas.domain.ping import PingRequest, PingResponse
+from {{cookiecutter.package_name}}.schemas.domain.health import HealthQuery, HealthResponse
 
-__all__: list[str] = ["PingRequest", "PingResponse"]
+__all__: list[str] = ["HealthQuery", "HealthResponse"]

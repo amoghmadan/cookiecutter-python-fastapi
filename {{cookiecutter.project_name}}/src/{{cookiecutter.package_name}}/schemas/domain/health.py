@@ -1,13 +1,13 @@
 from {{cookiecutter.package_name}}.schemas.base import Schema
 
 
-class PingRequest(Schema):
-    """Reply: Pong"""
+class HealthQuery(Schema):
+    """Query: Version"""
 
     throw: bool = False
 
 
-class PingResponse(Schema):
-    """Reply: Pong"""
+class HealthResponse(Schema):
+    """Reply: Version"""
 
     reply: str

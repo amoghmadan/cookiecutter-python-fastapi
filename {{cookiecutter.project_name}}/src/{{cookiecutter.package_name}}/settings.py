@@ -99,3 +99,17 @@ CORS_ALLOW_HEADERS: list[str] = [
     "x-csrftoken",
     "x-requested-with",
 ]
+
+{% if cookiecutter.add_celery in [true, "true", "True", "yes", "1"] %}
+# Celery settings
+# https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
+
+celrery_default_queue = "{{cookiecutter.package_name}}-default"
+celery_broker_url = os.environ.get("CELERY_BROKER_URL")
+celery_result_backend = os.environ.get("CELERY_RESULT_BACKEND")
+celery_accept_content = ["json"]
+celery_task_serializer = "json"
+celery_result_serializer = "json"
+celery_timezone = TIME_ZONE
+celery_enable_utc = True
+{%- endif %}

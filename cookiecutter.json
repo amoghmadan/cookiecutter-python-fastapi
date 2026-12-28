@@ -3,5 +3,6 @@
     "package_name": "app",
     "project_description": "Example application",
     "author_name": "Your Name",
-    "author_email": "your@email.com"
+    "author_email": "your@email.com",
+    "add_celery": false
 }

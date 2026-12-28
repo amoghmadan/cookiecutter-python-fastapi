@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 celery_content = """import os
@@ -39,6 +40,17 @@ def create_celery_setup(package_dir: Path, package_name: str) -> None:
     init_file.write_text("", encoding="utf-8")
 
 
+def run_post_setup_commands() -> None:
+    commands = [
+        ["git", "init", "-b", "main"],
+        ["git", "add", "."],
+        ["git", "commit", "-m", "Initial commit"],
+        ["uv", "sync"],
+    ]
+    for cmd in commands:
+        subprocess.run(cmd, check=True)
+
+
 def main() -> None:
     add_celery = "{{ cookiecutter.add_celery }}" == "True"
     package_name = "{{ cookiecutter.package_name }}"
@@ -46,6 +58,12 @@ def main() -> None:
 
     if add_celery:
         create_celery_setup(package_dir, package_name)
+
+    run_post_setup_commands()
+    
+    env_example = Path(".env.example")
+    if env_example.exists():
+        Path(".env").write_bytes(env_example.read_bytes())
 
 
 if __name__ == "__main__":

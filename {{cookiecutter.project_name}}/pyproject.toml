@@ -29,9 +29,9 @@ classifiers = [
 dependencies = [
     "aiosqlite>=0.22.1",
     "alembic>=1.20.1",
-    "fastapi[standard-no-fastapi-cloud-cli]>=0.168.5",
+    "fastapi[standard-no-fastapi-cloud-cli]>=0.170.0",
     "greenlet>=3.5.6",
-    "sqlmodel>=0.0.53",
+    "sqlmodel>=0.0.54",
     "tzdata>=2026.6",
 ]
 

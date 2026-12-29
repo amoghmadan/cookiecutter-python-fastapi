@@ -104,7 +104,7 @@ CORS_ALLOW_HEADERS: list[str] = [
 # Celery settings
 # https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
 
-celrery_default_queue = "{{cookiecutter.package_name}}-default"
+celery_default_queue = "{{cookiecutter.package_name}}-default"
 celery_broker_url = os.environ.get("CELERY_BROKER_URL")
 celery_result_backend = os.environ.get("CELERY_RESULT_BACKEND")
 celery_accept_content = ["json"]

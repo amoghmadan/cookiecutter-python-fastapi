@@ -2,7 +2,11 @@
 
 Use this template to create a FastAPI Python project.
 
-## How to use?
+## Prerequisites
+
+- You just need `Git`, `Python` >= 3.14 and `uv`.
+
+## Set-up?
 
 - Set-up base.
   ```bash
@@ -10,39 +14,29 @@ Use this template to create a FastAPI Python project.
   ```
 - Follow the prompts to customize your project.
   ```
-  [1/5] package_name (app): play
-  [2/5] package_name (app): play
-  [3/5] project_description (Example application): Play with cookie cutter.
-  [4/5] author_name (Your Name): Your Name
-  [5/5] author_email (your@email.com): your@email.com
-  ```
-
-## Set-up?
-
-- Initialize Git, it is very important for the project to work.
-  ```bash
-  git init -b main
-  ```
-- Install the dependencies.
-  ```bash
-  uv sync
+  [1/6] project_name (app-api): play-api
+  [2/6] package_name (app): play
+  [3/6] project_description (Example application): Play with cookie cutter.
+  [4/6] author_name (Your Name): Your Name
+  [5/6] author_email (your@email.com): your@email.com
+  [6/6] add_celery [y/n] (n): n
   ```
 
 ## How to run?
 
 - Run the server.
   ```bash
-  python -m {{package_name}} runserver
+  uv run python -m {{package_name}} runserver
   ```
 - Load JSON data (fixtures) into your models.
   ```bash
-  python -m {{package_name}} loaddata <file>.json
+  uv run python -m {{package_name}} loaddata <file>.json
   ```
 - Dump your models as JSON fixtures.
   ```bash
-  python -m {{package_name}} dumpdata [model ...]
+  uv run python -m {{package_name}} dumpdata [model ...]
   ```
 - Run the python shell (with application context).
   ```bash
-  python -m {{package_name}} shell
+  uv run python -m {{package_name}} shell
   ```

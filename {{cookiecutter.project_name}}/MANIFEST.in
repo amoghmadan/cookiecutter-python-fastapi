@@ -1,0 +1,24 @@
+prune .pytest_cache
+prune .ruff_cache
+prune .venv
+prune dist
+prune docs
+prune htmlcov
+prune logs
+graft src
+prune test
+
+exclude .coverage
+exclude .dockerignore
+exclude .env
+exclude .env.example
+exclude .gitignore
+exclude .python-version
+exclude AGENTS.md
+exclude db.sqlite3
+exclude docker-compose.yaml
+exclude Dockerfile
+include LICENSE
+exclude MANIFES.in
+include pyproject.toml
+include README.md

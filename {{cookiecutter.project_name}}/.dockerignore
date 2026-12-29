@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+AGENTS.md
 
 # Python
 .venv/
@@ -11,6 +12,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+docs/
 
 # Tests & tooling
 test/

@@ -42,10 +42,11 @@ def create_celery_setup(package_dir: Path, package_name: str) -> None:
 
 def run_post_setup_commands() -> None:
     commands = [
+        ["uv", "sync"],
+        ["uv", "run", "ruff", "format", "src", "test"],
         ["git", "init", "-b", "main"],
         ["git", "add", "."],
         ["git", "commit", "-m", "Initial commit"],
-        ["uv", "sync"],
     ]
     for cmd in commands:
         subprocess.run(cmd, check=True)

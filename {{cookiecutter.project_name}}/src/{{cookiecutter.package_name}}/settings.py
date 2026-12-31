@@ -100,7 +100,7 @@ CORS_ALLOW_HEADERS: list[str] = [
     "x-requested-with",
 ]
 
-{% if cookiecutter.add_celery in [true, "true", "True", "yes", "1"] %}
+{% if cookiecutter.add_celery %}
 # Celery settings
 # https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
 

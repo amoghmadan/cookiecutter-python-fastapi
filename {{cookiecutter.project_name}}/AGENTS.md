@@ -26,7 +26,7 @@ src/{{cookiecutter.package_name}}/
   urls/                           # urlpatterns, api/, v1/, health.py
   views/                          # route handlers (health.py)
   utils/                          # lifespan, timezone
-{%- if cookiecutter.add_celery in [true, "true", "True", "yes", "1"] %}
+{%- if cookiecutter.add_celery %}
   tasks/                          # Celery tasks
   celery.py                       # Celery app
 {%- endif %}
@@ -68,7 +68,7 @@ TAG=latest docker compose up                        # or docker build -t {{cooki
 - **CLI:** Typer commands in `core/management/commands/` are registered by adding their `cli` (`Typer`) instance to `commands` in `core/management/commands/__init__.py`. `startapp <name> [-V <version>]` scaffolds `apps/<name>/` with `management/` group, `commands` list, and `v<N>/urls/` router stubs; wiring the router into `urls/api/v<N>/__init__.py` and CLI group into `core/management/commands/__init__.py` is a manual step printed by the command.
 - **Migrations:** Alembic config lives in `pyproject.toml` (`script_location = "{{cookiecutter.package_name}}:migrations"`); revision files go in `src/{{cookiecutter.package_name}}/migrations/versions/`.
 - **Versioning:** `setuptools_scm` derives `__version__` from git tags and writes `src/{{cookiecutter.package_name}}/__version__.py` (excluded from ruff and coverage). Keep git history intact; the Dockerfile installs `git` for this reason.
-{%- if cookiecutter.add_celery in [true, "true", "True", "yes", "1"] %}
+{%- if cookiecutter.add_celery %}
 - **Celery:** enabled for this project. `{{cookiecutter.package_name}}/celery.py` defines `app = Celery("{{cookiecutter.package_name}}")`, loads `celery_*` settings with namespace `celery`, and autodiscovers `{{cookiecutter.package_name}}.tasks`. `settings.py` sets lowercase `celery_*` variables; `.env.example` provides `CELERY_BROKER_URL`. `{{cookiecutter.package_name}}/__init__.py` exports `celery_app`. Add task modules under `tasks/`.
 {%- endif %}
 
